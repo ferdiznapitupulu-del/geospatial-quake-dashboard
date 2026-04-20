@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<title>Dashboard Gempa </title>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css"/>
+<script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+
+<style>
+body {
+  margin: 0;
+  font-family: Arial;
+  background: #0f172a;
+  color: white;
+}
+
+header {
+  padding: 20px;
+  text-align: center;
+  background: #1e293b;
+  font-size: 24px;
+  font-weight: bold;
+}
+
+.container {
+  padding: 20px;
+}
+
+.filter {
+  margin-bottom: 20px;
+}
+
+select, input, button {
+  padding: 8px;
+  margin: 5px;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 20px;
+}
+
+.card {
+  background: #1e293b;
+  padding: 15px;
+  border-radius: 10px;
+}
+
+#map {
+  height: 300px;
+}
+</style>
+</head>
+
+<body>
+
+<header>
+🌍 Dashboard Gempa Bumi 
+</header>
+
+<div class="container">
+
+<div class="filter">
+<label>Pilih Rentang Waktu:</label>
+
+<select id="range">
+  <option value="1">1 Hari</option>
+  <option value="7" selected>1 Minggu</option>
+  <option value="30">1 Bulan</option>
+  <option value="90">3 Bulan</option>
+  <option value="180">6 Bulan</option>
+  <option value="365">1 Tahun</option>
+</select>
+
+<br>
+
+<label>Custom Tanggal:</label><br>
+Dari: <input type="date" id="startDate">
+Sampai: <input type="date" id="endDate">
+<button onclick="loadCustom()">Tampilkan</button>
+</div>
+
+<div class="grid">
+
+<div class="card">
+<h3>Gempa Terbaru</h3>
+<p id="latest"></p>
+</div>
+
+<div class="card">
+<h3>Statistik</h3>
+<p id="stats"></p>
+</div>
+
+<div class="card">
+<h3>Grafik Time Series</h3>
+<canvas id="chart"></canvas>
+</div>
+
+<div class="card">
+<h3>Peta Lokasi</h3>
+<div id="map"></div>
+</div>
+
+</div>
+</div>
+
+<script>
+
+let chart;
+let map = L.map('map').setView([-2,118],5);
+
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png')
+.addTo(map);
+
+// 🔹 LOAD DATA OTOMATIS
+function loadData(days){
+
+const end = new Date();
+const start = new Date();
+start.setDate(end.getDate() - days);
+
+fetchData(start.toISOString(), end.toISOString());
+}
+
+// 🔹 LOAD CUSTOM
+function loadCustom(){
+  const start = document.getElementById("startDate").value;
+  const end = document.getElementById("endDate").value;
+
+  if(!start || !end){
+    alert("Silakan pilih tanggal terlebih dahulu!");
+    return;
+  }
+
+  fetchData(start, end);
+}
+
+// 🔹 FETCH DATA REAL API
+function fetchData(start, end){
+
+const url = `https://earthquake.usgs.gov/fdsnws/event/1/query?format=geojson
+&starttime=${start}
+&endtime=${end}
+&minlatitude=-11&maxlatitude=6
+&minlongitude=95&maxlongitude=141
+&orderby=time`;
+
+fetch(url)
+.then(res => res.json())
+.then(processData);
+}
+
+// 🔹 PROSES DATA
+function processData(data){
+
+const quakes = data.features;
+
+if(quakes.length === 0){
+  document.getElementById("latest").innerHTML = "Tidak ada data";
+  document.getElementById("stats").innerHTML = "-";
+  return;
+}
+
+// GEMPA TERBARU
+const latest = quakes[0];
+const waktu = new Date(latest.properties.time);
+
+document.getElementById("latest").innerHTML = `
+Lokasi: ${latest.properties.place}<br>
+Magnitudo: ${latest.properties.mag}<br>
+Waktu: ${waktu.toLocaleString("id-ID")}
+`;
+
+// STATISTIK
+const total = quakes.length;
+const avg = (quakes.reduce((s,q)=>s+q.properties.mag,0)/total).toFixed(2);
+
+document.getElementById("stats").innerHTML = `
+Total Gempa: ${total}<br>
+Rata-rata Magnitudo: ${avg}
+`;
+
+// CHART
+const sorted = quakes.slice(0,30).reverse();
+
+const labels = sorted.map(q =>
+new Date(q.properties.time).toLocaleDateString("id-ID")
+);
+
+const mags = sorted.map(q => q.properties.mag);
+
+if(chart) chart.destroy();
+
+chart = new Chart(document.getElementById("chart"), {
+type: "line",
+data: {
+labels: labels,
+datasets: [{
+label: "Magnitudo",
+data: mags
+}]
+}
+});
+
+// MAP
+map.eachLayer(layer => {
+if(layer instanceof L.Marker) map.removeLayer(layer);
+});
+
+quakes.slice(0,50).forEach(q => {
+const [lng, lat] = q.geometry.coordinates;
+const waktu = new Date(q.properties.time);
+
+L.marker([lat, lng])
+.addTo(map)
+.bindPopup(`
+Lokasi: ${q.properties.place}<br>
+Magnitudo: ${q.properties.mag}<br>
+Waktu: ${waktu.toLocaleString("id-ID")}
+`);
+});
+}
+
+// 🔥 LOAD AWAL
+loadData(7);
+
+// 🔥 EVENT FILTER
+document.getElementById("range").addEventListener("change", (e)=>{
+loadData(e.target.value);
+});
+
+</script>
+
+</body>
+</html>
